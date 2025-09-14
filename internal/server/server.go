@@ -1,33 +1,61 @@
 package server
 
 import (
-	"log"
+	"context"
+	"net"
 	"net/http"
+	"time"
 )
 
-// New returns an http.Handler with all routes registered.
-func New() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/health", health)
-	mux.HandleFunc("/", root)
-	return logRequests(mux)
+// HTTPServer wraps net/http.Server with sensible defaults and Start/Shutdown helpers.
+type HTTPServer struct {
+	httpSrv *http.Server
 }
 
-func health(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(`{"status":"ok"}`))
+type Options struct {
+	Addr              string
+	Handler           http.Handler
+	ReadHeaderTimeout time.Duration
+	IdleTimeout       time.Duration
 }
 
-func root(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte("Sandes chat server is running. Health: GET /health\n"))
+// NewHTTPServer creates an HTTP server with recommended timeouts.
+// If Handler is nil, it will use New() as the default router.
+func NewHTTPServer(opts Options) *HTTPServer {
+	handler := opts.Handler
+	if handler == nil {
+		handler = New()
+	}
+	if opts.ReadHeaderTimeout == 0 {
+		opts.ReadHeaderTimeout = 5 * time.Second
+	}
+	if opts.IdleTimeout == 0 {
+		opts.IdleTimeout = 60 * time.Second
+	}
+
+	return &HTTPServer{
+		httpSrv: &http.Server{
+			Addr:              opts.Addr,
+			Handler:           handler,
+			ReadHeaderTimeout: opts.ReadHeaderTimeout,
+			IdleTimeout:       opts.IdleTimeout,
+		},
+	}
 }
 
-func logRequests(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		log.Printf("%s %s %s", r.RemoteAddr, r.Method, r.URL.Path)
-		next.ServeHTTP(w, r)
-	})
+// Start begins listening and serving HTTP requests.
+func (s *HTTPServer) Start() error {
+	if s.httpSrv.Addr == "" {
+		s.httpSrv.Addr = ":8080"
+	}
+	ln, err := net.Listen("tcp", s.httpSrv.Addr)
+	if err != nil {
+		return err
+	}
+	return s.httpSrv.Serve(ln)
+}
+
+// Shutdown gracefully shuts down the server with the given context deadline.
+func (s *HTTPServer) Shutdown(ctx context.Context) error {
+	return s.httpSrv.Shutdown(ctx)
 }

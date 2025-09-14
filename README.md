@@ -37,7 +37,40 @@ Health endpoint: GET /health returns {"status":"ok"}
 
 ## Test
 
+- Run all unit tests:
+
   go test ./...
+
+- Using Makefile:
+
+  make test
+
+Notes:
+- On Windows, the Makefile test target avoids the race detector to keep CGO optional. CI runs with -race.
+- If you want to run with the race detector locally, ensure CGO is enabled and a C toolchain is installed, then run:
+
+  go test ./... -race
+
+### Test the HTTP endpoints manually
+
+Start the server:
+
+  go run ./cmd/sandes
+
+Then in another terminal:
+
+- Health check (should return {"status":"ok"}):
+
+  curl http://localhost:8080/health
+
+- Root page:
+
+  curl http://localhost:8080/
+
+PowerShell equivalents:
+
+  iwr http://localhost:8080/health
+  iwr http://localhost:8080/
 
 ## Next Steps
 
@@ -45,3 +78,22 @@ Health endpoint: GET /health returns {"status":"ok"}
 - Persist messages and user sessions
 - Authentication and authorization
 - Containerization and CI/CD
+
+
+## Windows usage without GNU Make
+
+If you see the error "make is not recognized" on Windows, you don't need to install Make. This repo includes a simple make.cmd wrapper so you can still type the same commands from the project root:
+
+  make run
+  make test
+  make build
+
+Targets supported: all, tidy, fmt, lint, test, build, run.
+
+Notes:
+- The fmt and lint targets will be skipped if gofumpt and golangci-lint are not installed locally. You can install them with:
+
+    go install mvdan.cc/gofumpt@latest
+    go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
+
+- The test target runs without the race detector for better Windows compatibility. CI runs with -race.

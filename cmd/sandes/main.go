@@ -2,25 +2,27 @@ package main
 
 import (
 	"context"
-	"log"
-	"net/http"
+	"log/slog"
 	"os"
 	"os/signal"
+	"sandes/internal/config"
+	appLog "sandes/internal/log"
 	"sandes/internal/server"
 	"syscall"
-	"time"
 )
 
 func main() {
-	addr := getEnv("SANDES_ADDR", ":8080")
+	// Load configuration
+	cfg := config.Load()
 
-	h := server.New()
+	// Initialize structured logger and set as default
+	logger := appLog.New(cfg.LogLevel)
+	slog.SetDefault(logger)
 
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           h,
-		ReadHeaderTimeout: 5 * time.Second,
-	}
+	// Build HTTP server
+	httpSrv := server.NewHTTPServer(server.Options{
+		Addr: cfg.HTTPAddr,
+	})
 
 	// Graceful shutdown setup
 	idleConnsClosed := make(chan struct{})
@@ -28,27 +30,21 @@ func main() {
 		c := make(chan os.Signal, 1)
 		signal.Notify(c, os.Interrupt, syscall.SIGTERM)
 		<-c
-		log.Println("Shutting down Sandes server...")
+		slog.Info("shutting down server...")
 
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		defer cancel()
-		if err := srv.Shutdown(ctx); err != nil {
-			log.Printf("HTTP server Shutdown: %v", err)
+		if err := httpSrv.Shutdown(ctx); err != nil {
+			slog.Error("server shutdown error", "error", err)
 		}
 		close(idleConnsClosed)
 	}()
 
-	log.Printf("Sandes chat server listening on %s", addr)
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		log.Fatalf("ListenAndServe: %v", err)
+	slog.Info("server starting", "addr", cfg.HTTPAddr)
+	if err := httpSrv.Start(); err != nil {
+		// http.ErrServerClosed would be returned after Shutdown; treat other errors as fatal
+		slog.Error("server start error", "error", err)
 	}
 	<-idleConnsClosed
-	log.Println("Sandes server stopped.")
-}
-
-func getEnv(key, def string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return def
+	slog.Info("server stopped")
 }
